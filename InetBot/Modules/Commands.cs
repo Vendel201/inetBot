@@ -3374,7 +3374,7 @@ namespace InetBot.Modules
                 description = "For general information, please check [the FAQ](https://discord.com/channels/248504507430993921/1270692745056485417/1271329343058214923)\n\n" +
                 $"The 3DS family *can* take cards up to 2TB. However this is not recommended as you will run into issues with cards larger than 128GB.\n" +
                 $"Cards **above 32GB** will have to be specially formatted. Consult `?formatting` for more information.\n" +
-                $"Buy SD cards from reputable brands(SanDisk, Samsung, Kingston, etc...). Never buy used cards or cards from questionable sources like AliExpress or Wish.\n" +
+                $"Buy SD cards from reputable brands(Samsung, Kingston, Lexar, etc...). Never buy used cards or cards from questionable sources like AliExpress or Wish. Due to quality issues, SanDisk SD cards are not recommended at this time.\n" +
                 $"Card speed is irrelevant for the 3DS as it is limited to 4MB/s (Class 4). Faster speeds will only benefit you when transferring files from your PC to the card.";
                 color = Color.Purple;
             }
@@ -3395,7 +3395,7 @@ namespace InetBot.Modules
                         description = "For general information, please check[the FAQ](https://discord.com/channels/248504507430993921/1270692745056485417/1271329343058214923)\n\n" +
                         $"The 3DS family *can* take cards up to 2TB. However this is not recommended as you will run into issues with cards larger than 128GB.\n" +
                         $"Cards **above 32GB** will have to be specially formatted. Consult `?formatting` for more information.\n" +
-                        $"Buy SD cards from reputable brands(SanDisk, Samsung, Kingston, etc...). Never buy used cards or cards from questionable sources like AliExpress or Wish.\n" +
+                        $"Buy SD cards from reputable brands(Samsung, Kingston, Lexar, etc...). Never buy used cards or cards from questionable sources like AliExpress or Wish. Due to quality issues, SanDisk SD cards are not recommended at this time.\n" +
                         $"Card speed is irrelevant for the 3DS as it is limited to 4MB/s (Class 4). Faster speeds will only benefit you when transferring files from your PC to the card.";
                         color = Color.Purple;
                         break;
