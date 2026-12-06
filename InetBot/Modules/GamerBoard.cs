@@ -1,5 +1,6 @@
 ﻿using Discord;
 using Discord.Interactions;
+using Discord.Rest;
 using Discord.WebSocket;
 using InetBot.Data;
 using Newtonsoft.Json;
@@ -292,7 +293,7 @@ namespace InetBot.Modules
             gameMatch = null;
         }
 
-        public async Task GetLeaderboards(SocketSlashCommand command, SocketGuild guild)
+        public async Task GetLeaderboards(SocketSlashCommand command, SocketGuild guild, RestGuild restGuild)
         {
             gameMatchFileRoot = GameMatchFileRoot.GetMatches();
 
@@ -343,7 +344,16 @@ namespace InetBot.Modules
             int x = 1;
             foreach (MatchPlayer player in finalPlayers)
             {
-                string username = guild.GetUser(player.userId).Username;
+                string username = "unknown-user";
+                
+                try
+                {
+                    username = restGuild.GetUserAsync(player.userId).Result.DisplayName;
+                }
+                catch (Exception)
+                {
+                    username = player.userId.ToString();
+                }
                 replyString += $"**#{x}** {username}: {player.score}\n";
                 x++;
                 if (x == 6) break;

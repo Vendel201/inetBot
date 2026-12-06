@@ -1,5 +1,6 @@
 ﻿using Discord;
 using Discord.WebSocket;
+using Serilog.Core;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,6 +16,8 @@ namespace InetBot.Modules
 {
     internal class ScamDetector
     {
+        public Logger log;
+
         HttpClient webClient = new HttpClient();
         Commands commands = new Commands();
 
@@ -47,11 +50,12 @@ namespace InetBot.Modules
                     foundText = page.GetText();
                 }
 
-                Console.WriteLine(foundText);
+                log.Write(Serilog.Events.LogEventLevel.Verbose, foundText);
+                //Console.WriteLine(foundText);
 
                 if (foundText.ToLower().Contains("my own cryptocurrency casino"))
                 {
-                    Console.WriteLine($"Deleting message from @{message.Author.Username} [{message.Author.Id}] for being a Mr. Beast scam.");
+                    log.Write(Serilog.Events.LogEventLevel.Verbose, $"Deleting message from @{message.Author.Username} [{message.Author.Id}] for being a Mr. Beast scam.");
                     message.DeleteAsync();
 
                     ScammerBanner(message.Author, guild, client);
@@ -83,7 +87,8 @@ namespace InetBot.Modules
 
             if (user.Id != authorID)
             {
-                Console.WriteLine($"Ding ding ding! Banning @{user.Username} [{user.Id}] for being a Mr. Beast scam.");
+                log.Write(Serilog.Events.LogEventLevel.Information, $"Ding ding ding! Banning @{user.Username} [{user.Id}] for being a Mr. Beast scam.");
+                //Console.WriteLine($"Ding ding ding! Banning @{user.Username} [{user.Id}] for being a Mr. Beast scam.");
                 await commands.HandleBanCommand(guild.GetUser(user.Id), "Compromised account. (Auto)", guild);
 
 

@@ -1,8 +1,11 @@
 ﻿using Discord;
 using Discord.Net;
 using Discord.WebSocket;
+using Discord.Rest;
+using Discord.Net.Rest;
 using InetBot.Data;
 using Newtonsoft.Json;
+using Serilog.Core;
 using System.Diagnostics;
 using System.Reflection.Metadata.Ecma335;
 using System.Runtime.InteropServices;
@@ -12,14 +15,23 @@ namespace InetBot.Modules
 {
     internal class ModMail
     {
+        public Logger log;
+
         SocketMessage sourceMessage;
         SocketGuild sourceGuild;
         DiscordSocketClient _client;
 
-        ModMailTicketFileRoot ticketFileRoot;
+        public MainClass mainClass;
+
+        public ModMailTicketFileRoot ticketFileRoot;
+        public PunishmentFileRoot punishments;
+
         List<ModMailTicket> reversedModMailTickets = new List<ModMailTicket>();
 
         SocketRole modmailRole;
+
+        RestGuild restGuild;
+
 
         //3ds
         ulong modmailChannelId = 1141532366142189620;
@@ -32,35 +44,44 @@ namespace InetBot.Modules
         public async Task HandleModMailMessage(SocketMessage message, SocketGuild guild, DiscordSocketClient client)
         {
 
+            ticketFileRoot = mainClass.ticketFileRoot;
+            punishments = mainClass.punishments;
+
             if (message.Author.IsBot) { return; }
 
             if (message.Content.ToLower() == "thanks inet") await message.Channel.SendMessageAsync("you're welcome!");
-            
+            if (message.Content.ToLower() == "i love you inet") await message.Channel.SendMessageAsync("i love you too");
+
+            restGuild = client.Rest.GetGuildAsync(guild.Id).Result;
+
             //if (message.Content.ToLower().Contains("skibidi") || message.Content.ToLower().Contains("sigma") || Regex.IsMatch(message.Content.ToLower(), "(?<!\\w)\\s*6\\s*7\\s*(?!\\w)")) await ((SocketUserMessage)message).ReplyAsync("https://cdn.discordapp.com/attachments/575033344002359298/1304824028074082325/skibidi.png");
-            
+
             if (Regex.IsMatch(message.Content.ToLower(), "(?<!\\w)\\s*69\\s*(?!\\w)") || Regex.IsMatch(message.Content.ToLower(), "(?<!\\w)\\s*420\\s*(?!\\w)")) await ((SocketUserMessage)message).ReplyAsync("nice");
 
             ISticker[] selfie = [await guild.GetStickerAsync(1434312057389453403)];
 
             if (message.Content.ToLower().Contains("inet") && message.Content.ToLower().Contains("selfie")) await message.Channel.SendMessageAsync(stickers: selfie);
 
-
             //initialize a list of modmails and punishments for use across the class
-            ticketFileRoot = ModMailTicketFileRoot.GetModMailTickets();
-            PunishmentFileRoot punishments = PunishmentFileRoot.GetPunishments();
+            //ticketFileRoot = ModMailTicketFileRoot.GetModMailTickets();
+            //punishments = PunishmentFileRoot.GetPunishments();
 
-            foreach (var item in ticketFileRoot.ModMailTicketList)
-            {
-                if (reversedModMailTickets == null)
-                {
-                    reversedModMailTickets = new List<ModMailTicket>();
-                }
-                reversedModMailTickets.Add(item);
-            }
-            if (reversedModMailTickets.Count != 0)
-            {
-                reversedModMailTickets.Reverse();
-            }
+            reversedModMailTickets = new List<ModMailTicket>();
+            reversedModMailTickets = ticketFileRoot.ModMailTicketList;
+            reversedModMailTickets.Reverse();
+
+            //foreach (var item in ticketFileRoot.ModMailTicketList)
+            //{
+            //    if (reversedModMailTickets == null)
+            //    {
+            //        reversedModMailTickets = new List<ModMailTicket>();
+            //    }
+            //    reversedModMailTickets.Add(item);
+            //}
+            //if (reversedModMailTickets.Count != 0)
+            //{
+            //    reversedModMailTickets.Reverse();
+            //}
 
             //we use these in other methods
             sourceMessage = message;
@@ -158,11 +179,11 @@ namespace InetBot.Modules
                                     await ReopenModMail(item);
                                     break;
                                 default:
-                                    await AddNewModMessage(item);
+                                     await AddNewModMessage(item);
                                     break;
                             }
                         }
-                        else if (message.Content.StartsWith("$"))
+                        else if (message.Content.StartsWith("!"))
                         {
                             string msg;
                             msg = message.Content.Remove(0, 1);
@@ -215,7 +236,7 @@ namespace InetBot.Modules
             //no open tickets, so reopen the current ticket
             ticket.isOpen = true;
 
-            SocketUser user = _client.GetUser(ticket.userID);
+            RestGuildUser user = restGuild.GetUserAsync(ticket.userID).Result;
 
             //send the message to the user
             EmbedBuilder msgEmbedBuilder = new EmbedBuilder()
@@ -279,8 +300,9 @@ namespace InetBot.Modules
 
                 ticket.channelID = ticketChannel.Id;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                log.Write(Serilog.Events.LogEventLevel.Error, ex.ToString());
                 throw;
             }
 
@@ -300,14 +322,15 @@ namespace InetBot.Modules
 
             try
             {
-                roleList = string.Join(", ", sourceGuild.GetUser(sourceMessage.Author.Id).Roles.Select(x => x.Mention));
-                joinedAt = sourceGuild.GetUser(sourceMessage.Author.Id).JoinedAt.Value.ToUnixTimeSeconds();
+                roleList = string.Join(", ", restGuild.GetUserAsync(sourceMessage.Author.Id).Result.RoleIds);
+                joinedAt = restGuild.GetUserAsync(sourceMessage.Author.Id).Result.JoinedAt.Value.ToUnixTimeSeconds();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                log.Write(Serilog.Events.LogEventLevel.Error, ex.ToString());
                 //throw;
             }
-            
+
 
             EmbedBuilder openEmbedBuilder = new EmbedBuilder()
                 .WithAuthor($"{sourceMessage.Author.Username} [{sourceMessage.Author.Id}]", sourceMessage.Author.GetAvatarUrl() ?? sourceMessage.Author.GetDefaultAvatarUrl())
@@ -380,7 +403,7 @@ namespace InetBot.Modules
             //associatedmessages logically cannot be null here
             ticket.associatedMessages.Add(mailMessage);
 
-            SocketUser user = _client.GetUser(ticket.userID);
+            RestGuildUser user = restGuild.GetUserAsync(ticket.userID).Result;
 
             //send the message to the user
             EmbedBuilder msgEmbedBuilder = new EmbedBuilder()
@@ -600,7 +623,7 @@ namespace InetBot.Modules
             //associatedmessages logically cannot be null here
             ticket.associatedMessages.Add(mailMessage);
 
-            SocketUser user = _client.GetUser(ticket.userID);
+            RestGuildUser user = restGuild.GetUserAsync(ticket.userID).Result;
 
             //send the message to the user
             EmbedBuilder msgEmbedBuilder = new EmbedBuilder()
@@ -610,7 +633,6 @@ namespace InetBot.Modules
 
             if (sourceMessage.Attachments.Count > 0) msgEmbedBuilder.WithImageUrl(sourceMessage.Attachments.FirstOrDefault().Url);
 
-            await user.SendMessageAsync(embed: msgEmbedBuilder.Build());
 
             //send a confirmation message to the modmail channel
             EmbedBuilder confirmEmbedBuilder = new EmbedBuilder()
@@ -620,6 +642,41 @@ namespace InetBot.Modules
                 .WithColor(Color.Green);
 
             if (sourceMessage.Attachments.Count > 0) confirmEmbedBuilder.WithImageUrl(sourceMessage.Attachments.FirstOrDefault().Url);
+
+            try
+            {
+                await user.SendMessageAsync(embed: msgEmbedBuilder.Build());
+            }
+            catch (HttpException e)
+            {
+                if (e.DiscordCode == DiscordErrorCode.CannotSendMessageToUser)
+                {
+                    confirmEmbedBuilder.Title = "__Message not delivered!__";
+                    confirmEmbedBuilder.AddField("Note!", "I couldn't send the user a DM. They will not receive the notification.");
+                    confirmEmbedBuilder.Color = Color.Red;
+                }
+            }
+            catch (NullReferenceException e)
+            {
+                if (user == null)
+                {
+                    confirmEmbedBuilder.Title = "__Message not delivered!__";
+                    confirmEmbedBuilder.AddField("Note!", "User could not be found! They will not receive the notification.");
+                    confirmEmbedBuilder.Color = Color.Red;
+                }
+                else
+                {
+                    confirmEmbedBuilder.Title = "__Message not delivered!__";
+                    confirmEmbedBuilder.AddField("Note!", $"Unknown error! {e.Message}");
+                    confirmEmbedBuilder.Color = Color.Red;
+                }
+            }
+            catch (Exception e)
+            {
+                confirmEmbedBuilder.Title = "__Message not delivered!__";
+                confirmEmbedBuilder.AddField("Note!", $"Unknown error! {e.Message}");
+                confirmEmbedBuilder.Color = Color.Red;
+            }
 
 
             await sourceMessage.Channel.SendMessageAsync(embed: confirmEmbedBuilder.Build());
@@ -658,7 +715,7 @@ namespace InetBot.Modules
             //associatedmessages logically cannot be null here
             ticket.associatedMessages.Add(mailMessage);
 
-            SocketUser user = _client.GetUser(ticket.userID);
+            RestGuildUser user = restGuild.GetUserAsync(ticket.userID).Result;
 
             //send the message to the user
             EmbedBuilder msgEmbedBuilder = new EmbedBuilder()
@@ -666,9 +723,6 @@ namespace InetBot.Modules
                 .WithTitle($"__Message received__")
                 .WithDescription($"{message}");
 
-            if (sourceMessage.Attachments.Count > 0) msgEmbedBuilder.WithImageUrl(sourceMessage.Attachments.FirstOrDefault().Url);
-
-            await user.SendMessageAsync(embed: msgEmbedBuilder.Build());
 
             //send a confirmation message to the modmail channel
             EmbedBuilder confirmEmbedBuilder = new EmbedBuilder()
@@ -677,8 +731,44 @@ namespace InetBot.Modules
                 .WithDescription($"{message}")
                 .WithColor(Color.Green);
 
-            if (sourceMessage.Attachments.Count > 0) confirmEmbedBuilder.WithImageUrl(sourceMessage.Attachments.FirstOrDefault().Url);
+            if (sourceMessage.Attachments.Count > 0) msgEmbedBuilder.WithImageUrl(sourceMessage.Attachments.FirstOrDefault().Url);
 
+            try
+            {
+                await user.SendMessageAsync(embed: msgEmbedBuilder.Build());
+            }
+            catch (HttpException e)
+            {
+                if (e.DiscordCode == DiscordErrorCode.CannotSendMessageToUser)
+                {
+                    confirmEmbedBuilder.Title = "__Message not delivered!__";
+                    confirmEmbedBuilder.AddField("Note!", "I couldn't send the user a DM. They will not receive the notification.");
+                    confirmEmbedBuilder.Color = Color.Red;
+                }
+            }
+            catch (NullReferenceException e)
+            {
+                if (user == null)
+                {
+                    confirmEmbedBuilder.Title = "__Message not delivered!__";
+                    confirmEmbedBuilder.AddField("Note!", "User could not be found! They will not receive the notification.");
+                    confirmEmbedBuilder.Color = Color.Red;
+                }
+                else
+                {
+                    confirmEmbedBuilder.Title = "__Message not delivered!__";
+                    confirmEmbedBuilder.AddField("Note!", $"Unknown error! {e.Message}");
+                    confirmEmbedBuilder.Color = Color.Red;
+                }
+            }
+            catch (Exception e)
+            {
+                confirmEmbedBuilder.Title = "__Message not delivered!__";
+                confirmEmbedBuilder.AddField("Note!", $"Unknown error! {e.Message}");
+                confirmEmbedBuilder.Color = Color.Red;
+            }
+
+            if (sourceMessage.Attachments.Count > 0) confirmEmbedBuilder.WithImageUrl(sourceMessage.Attachments.FirstOrDefault().Url);
 
             await sourceMessage.Channel.SendMessageAsync(embed: confirmEmbedBuilder.Build());
 
@@ -767,8 +857,9 @@ namespace InetBot.Modules
 
                 ticket.channelID = ticketChannel.Id;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                log.Write(Serilog.Events.LogEventLevel.Error, ex.Message);
                 throw;
             }
 
@@ -851,6 +942,8 @@ namespace InetBot.Modules
             {
                 File.WriteAllText("/home/vendell/inet/modmailtickets.json", JsonConvert.SerializeObject((object)this.ticketFileRoot, Formatting.Indented));
             }
+
+            mainClass.ticketFileRoot = ModMailTicketFileRoot.GetModMailTickets();
         }
     }
 }

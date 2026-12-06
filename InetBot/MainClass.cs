@@ -22,6 +22,10 @@ using System.Threading.Tasks;
 using System.Timers;
 using static System.Runtime.CompilerServices.RuntimeHelpers;
 using Object = System.Object;
+using Serilog;
+using Serilog.Events;
+using Serilog.Core;
+using Org.BouncyCastle.Pqc.Crypto.Lms;
 
 namespace InetBot
 {
@@ -34,6 +38,11 @@ namespace InetBot
 
         Commands commands = new();
         ScamDetector scamDetector = new();
+
+        public ModMailTicketFileRoot ticketFileRoot;
+        public PunishmentFileRoot punishments;
+
+        Logger log;
 
         //3ds
         private static ulong _guildId = 248504507430993921;
@@ -52,6 +61,14 @@ namespace InetBot
 
         public async Task Run()
         {
+            log = new LoggerConfiguration()
+                .WriteTo.Console()
+                .WriteTo.LocalSyslog()
+                .CreateLogger();
+
+            commands.log = log;
+            scamDetector.log = log;
+
             DiscordSocketConfig config = new();
             config.GatewayIntents = GatewayIntents.AllUnprivileged |  GatewayIntents.MessageContent;
 
@@ -194,7 +211,7 @@ namespace InetBot
 
                 FormResponse response;
 
-                Console.WriteLine($"Recived request for {request.Url} from {request.RemoteEndPoint} with User-Agent {request.UserAgent}");
+                //Console.WriteLine($"Recived request for {request.Url} from {request.RemoteEndPoint} with User-Agent {request.UserAgent}");
 
                 if (context.Request.UserAgent.Contains("Google-Apps-Script") && context.Request.Url.ToString().Contains("inetappeals"))
                 {
@@ -250,6 +267,9 @@ namespace InetBot
 
         private async Task Client_Ready()
         {
+            ticketFileRoot = ModMailTicketFileRoot.GetModMailTickets();
+            punishments = PunishmentFileRoot.GetPunishments();
+
             _guild = _client.GetGuild(_guildId);
             EmbedBuilder embedBuilder = new EmbedBuilder()
                 .WithTitle("ModMail Commands")
@@ -285,14 +305,7 @@ namespace InetBot
             tcpListenThread.Start();
             httpListenThread.Start();
 
-            Console.ResetColor();
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine("Client Ready!");
-            Console.ForegroundColor = ConsoleColor.White;
-            Console.Write("Guild: ");
-            Console.ForegroundColor = ConsoleColor.Blue;
-            Console.Write(_guild.Name + "\n");
-            Console.ResetColor();
+            log.Write(LogEventLevel.Information, $"Guild: {_guild.Name}");
 
             //Thread songThread = new Thread(new ThreadStart(startStream));
             //songThread.Start();
@@ -379,6 +392,17 @@ namespace InetBot
             .WithDefaultMemberPermissions(GuildPermission.KickMembers)
             .WithDescription("Unmutes user.")
             .AddOption("user", ApplicationCommandOptionType.User, "The user who you want to unmute", isRequired: true);
+
+            var pruneCommand = new SlashCommandBuilder()
+            .WithName("prune")
+            .WithDefaultMemberPermissions(GuildPermission.KickMembers)
+            .WithDescription("Prunes a specified number of messages by a user or in a channel.")
+            .AddOption(new SlashCommandOptionBuilder()
+                .WithName("channel")
+                .WithDescription("Delete messages in a channel.")
+                .WithType(ApplicationCommandOptionType.SubCommand)
+                .AddOption("channel", ApplicationCommandOptionType.Channel, "The channel you want to delete messages in.", isRequired: true)
+                .AddOption("count", ApplicationCommandOptionType.Integer, "The number of messages you want to delete (max. 25)", isRequired: true, maxValue: 25));
 
             var nohelpCommand = new SlashCommandBuilder()
             .WithName("nohelp")
@@ -496,6 +520,8 @@ namespace InetBot
                 //await _guild.CreateApplicationCommandAsync(muteCommand.Build());
                 //await _guild.CreateApplicationCommandAsync(unmuteCommand.Build());
 
+                //await _guild.CreateApplicationCommandAsync(pruneCommand.Build());
+
                 //await _guild.CreateApplicationCommandAsync(nohelpCommand.Build());
                 //await _guild.CreateApplicationCommandAsync(yeshelpCommand.Build());
 
@@ -560,6 +586,9 @@ namespace InetBot
         private async Task MessageRecievedHandler(SocketMessage message)
         {
             ModMail modMail = new();
+            modMail.log = log;
+            modMail.mainClass = this;
+
             //TextCommands textCommands = new();
 
             //if (message.Channel.Id == 259878856507392001 && message.Author.Id == 271382258525405184 && message.Embeds.FirstOrDefault().Author.Value.Name.Contains("Inet-kun"))
@@ -598,7 +627,8 @@ namespace InetBot
                 ulong guildUserId = ulong.Parse(args[3]);
                 int page = int.Parse(args[4]);
 
-                Console.WriteLine($"{by} {guildUserId} {page}");
+                log.Write(LogEventLevel.Verbose, $"{by} {guildUserId} {page}");
+                //Console.WriteLine($"{by} {guildUserId} {page}");
 
                 await buttons.HandlePunishmentNextButton(component, _guild);
 
@@ -648,14 +678,48 @@ namespace InetBot
 
         private Task Log(LogMessage message)
         {
+            LogEventLevel eventLevel = LogEventLevel.Information;
+
+            switch (message.Severity)
+            {
+                case LogSeverity.Critical:
+                    eventLevel = LogEventLevel.Fatal;
+                    break;
+                case LogSeverity.Error:
+                    eventLevel = LogEventLevel.Error;
+                    break;
+                case LogSeverity.Warning:
+                    eventLevel = LogEventLevel.Warning;
+                    break;
+                case LogSeverity.Info:
+                    eventLevel = LogEventLevel.Information;
+                    break;
+                case LogSeverity.Verbose:
+                    eventLevel = LogEventLevel.Verbose;
+                    break;
+                case LogSeverity.Debug:
+                    eventLevel = LogEventLevel.Debug;
+                    break;
+                default:
+                    break;
+            }
+
             if (message.Exception is CommandException cmdException)
             {
-                Console.WriteLine($"[Command/{message.Severity}] {cmdException.Command.Aliases.First()}"
-                    + $" failed to execute in {cmdException.Context.Channel}.");
-                Console.WriteLine(cmdException);
+
+
+                log.Write(eventLevel, message.Exception.StackTrace);
+
+                //Console.WriteLine($"[Command/{message.Severity}] {cmdException.Command.Aliases.First()} failed to execute in {cmdException.Context.Channel}.");
+                //Console.WriteLine(cmdException);
             }
             else
-                Console.WriteLine($"[General/{message.Severity}] {message}");
+            {
+                log.Write(eventLevel, message.ToString());
+                //Console.WriteLine($"[General/{message.Severity}] {message}");
+
+            }
+
 
             return Task.CompletedTask;
         }

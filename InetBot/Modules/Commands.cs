@@ -1,10 +1,12 @@
 ﻿using Discord;
 using Discord.Net;
+using Discord.Rest;
 using Discord.WebSocket;
 using InetBot.Data;
 using InetBot.Data.Bootrom;
 using InetBot.Data.Pretendo;
 using Newtonsoft.Json;
+using Serilog.Core;
 using System;
 using System.Diagnostics.Metrics;
 using System.Drawing;
@@ -21,6 +23,8 @@ namespace InetBot.Modules
 {
     public class Commands
     {
+        public Logger log;
+
         public EmbedBuilder returnEmbedBuilder;
         public ComponentBuilder returnComponentBuilder;
         public ulong returnMessageID;
@@ -42,18 +46,19 @@ namespace InetBot.Modules
 
         string by = "";
         string valueID = "";
+        SocketTextChannel channel = null;
 
         readonly string[] modCommands = [
             "ban", "unban", "kick", "unkick",
             "mute", "unmute", "nohelp", "yeshelp",
             "warn", "unwarn", "getpunishments", "accept",
-            "deny", "role"
+            "deny", "role", "prune"
         ];
         readonly string[] commands = [
             "ban", "unban", "kick", "unkick",
             "mute", "unmute", "nohelp", "yeshelp",
             "warn", "unwarn", "getpunishments", "deny",
-            "accept", "help", "rule", "rules",
+            "accept", "help", "rule", "prune", "rules",
             "say", "ping", "format", "formatbutgood",
             "formst", "formatting", "sd", "sdcard",
             "fileextension", "piracy", "piracybutgood", "tnips",
@@ -94,6 +99,8 @@ namespace InetBot.Modules
                 await command.DeferAsync(false);
             }
 
+            RestGuild restGuild = client.Rest.GetGuildAsync(guild.Id).Result;
+
             _command = command;
             _user = command.User;
 
@@ -116,6 +123,8 @@ namespace InetBot.Modules
             Console.ForegroundColor = ConsoleColor.Blue;
             Console.Write("'" + command.User.Username + "'\n");
             Console.ResetColor();
+
+            
 
 
             foreach (var item in guildUser1.Roles)
@@ -162,6 +171,16 @@ namespace InetBot.Modules
                     guildUser = (SocketGuildUser)command.Data.Options.First().Value;
 
                     await HandleUnmuteCommand(guildUser, guild);
+                    break;
+                case "prune":
+                    guildUser = null;
+                    by = command.Data.Options.First().Name;
+                    if (by == "user") guildUser = (SocketGuildUser)command.Data.Options.First().Options.First().Value;
+                    channel = null;
+                    if (by == "channel") channel = (SocketTextChannel)command.Data.Options.First().Options.First().Value;
+                    long amount = (long)command.Data.Options.First().Options.ElementAt(1).Value;
+
+                    await HandlePruneCommand(guildUser, by, channel, guild, amount);
                     break;
                 case "nohelp":
                     guildUser = (SocketGuildUser)command.Data.Options.First().Value;
@@ -215,7 +234,7 @@ namespace InetBot.Modules
                     break;
                 case "match":
                     string game = command.Data.Options.First().Name;
-                    await HandleMatchCommand(game, guild);
+                    await HandleMatchCommand(game, guild, restGuild);
                     break;
                 case "bootromerror":
                     SocketSlashCommandDataOption subcommand = command.Data.Options.First();
@@ -260,14 +279,16 @@ namespace InetBot.Modules
 
             _modChannel = guild.GetTextChannel(modChannelID);
 
-            Console.Write(DateTime.Now.ToString() + " - ");
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.Write("? command sent! ");
-            Console.ForegroundColor = ConsoleColor.Yellow;
-            Console.Write("'" + cmd + "' ");
-            Console.ForegroundColor = ConsoleColor.Blue;
-            Console.Write("'" + _user.Username + "'\n");
-            Console.ResetColor();
+            log.Write(Serilog.Events.LogEventLevel.Information, $"? command sent! '{msg}' '{_user.Username}'");
+
+            //Console.Write(DateTime.Now.ToString() + " - ");
+            //Console.ForegroundColor = ConsoleColor.Green;
+            //Console.Write("? command sent! ");
+            //Console.ForegroundColor = ConsoleColor.Yellow;
+            //Console.Write("'" + cmd + "' ");
+            //Console.ForegroundColor = ConsoleColor.Blue;
+            //Console.Write("'" + _user.Username + "'\n");
+            //Console.ResetColor();
 
             ulong id;
 
@@ -1061,6 +1082,9 @@ namespace InetBot.Modules
                     case "about":
                         await HandleAboutCommand();
                         break;
+                    case "aboutbutgood":
+                        await HandleAboutButGoodCommand();
+                        break;
                     case "pretendostatus":
                         await HandlePretendoStatusCommand();
                         break;
@@ -1156,7 +1180,7 @@ namespace InetBot.Modules
             }
         }
 
-        private async Task HandleMatchCommand(string game, SocketGuild guild)
+        private async Task HandleMatchCommand(string game, SocketGuild guild, RestGuild restGuild)
         {
             switch (game)
             {
@@ -1165,7 +1189,7 @@ namespace InetBot.Modules
                     else await gamerBoard.StopMatch(game, _command);
                     break;
                 case "leaderboard":
-                    await gamerBoard.GetLeaderboards(_command, guild);
+                    await gamerBoard.GetLeaderboards(_command, guild, restGuild);
                     break;
                 default:
                     break;
@@ -1384,7 +1408,10 @@ namespace InetBot.Modules
                     "`/getpunishments <id/mod/target> <id/@user>`\n" +
                     "'/getpunishments id 17'\n" +
                     "'/getpunishments moderator <@177732626424135680>'\n" +
-                    "'/getpunishments target <@177732626424135680>'");
+                    "'/getpunishments target <@177732626424135680>'\n\n" +
+                    "`/prune channel <#message> <amount>`\n" +
+                    "'/prune channel <#248506824129642503> 10'\n" +
+                    "Prune a specified number of messages from a channel.");
 
                 if (isSlashCommand) await RespondToSlashCommand(modReplyBuilder);
                 else await RespondToTextCommand(modReplyBuilder);
@@ -2562,6 +2589,36 @@ namespace InetBot.Modules
             }
         }
 
+        private async Task HandlePruneCommand(SocketGuildUser? guildUser, string by, SocketTextChannel? channel, SocketGuild guild, long amount)
+        {
+            
+            switch (by)
+            {
+                case "user":
+                    break;
+                case "channel":
+                    await foreach (var item in channel.GetMessagesAsync((int)amount).Flatten())
+                    {
+                        await item.DeleteAsync();
+                    }
+
+                    var responseBuilder = new EmbedBuilder()
+                        .WithAuthor($"{_user.Username} [{_user.Id}]", _user.GetAvatarUrl() ?? _user.GetDefaultAvatarUrl())
+                        .WithTitle("__Messages deleted successfully__")
+                        .WithDescription($":white_check_mark: {amount} of the latest messages were deleted from {channel.Mention}.")
+                        .WithColor(Color.Green)
+                        .WithCurrentTimestamp();
+
+
+                    if (isSlashCommand) await RespondToSlashCommand(responseBuilder);
+                    else await RespondToTextCommand(responseBuilder);
+
+                    break;
+                default:
+                    break;
+            }
+        }
+
         private async Task HandleNohelpCommand(SocketGuildUser guildUser, SocketGuild guild, string reason)
         {
             //3ds
@@ -2747,7 +2804,7 @@ namespace InetBot.Modules
             {
                 e.Handle((x) =>
                 {
-                    if (x is HttpException && ((HttpException)x).DiscordCode == DiscordErrorCode.CannotSendMessageToUser)
+                    if (x is HttpException && ((HttpException)x).DiscordCode == DiscordErrorCode.CannotSendMessageToUser || ((HttpException)x).DiscordCode == DiscordErrorCode.CannotSendMessagesToThisUserDueToHavingNoMutualGuilds)
                     {
                         responseBuilder.AddField("Note!", "I couldn't send the user a DM. They will not receive the notification and won't be able to open a modmail.");
                         return true;
@@ -3111,7 +3168,8 @@ namespace InetBot.Modules
                         if (isSlashCommand) await RespondToSlashCommand(failBuilder);
                         else await RespondToTextCommand(failBuilder);
 
-                        Console.WriteLine(ex.ToString());
+                        //Console.WriteLine(ex.ToString());
+                        log.Write(Serilog.Events.LogEventLevel.Error, ex.StackTrace);
                         return;
                     }
 
@@ -3157,7 +3215,8 @@ namespace InetBot.Modules
                         if (isSlashCommand) await RespondToSlashCommand(failBuilder);
                         else await RespondToTextCommand(failBuilder);
 
-                        Console.WriteLine(ex.ToString());
+                        //Console.WriteLine(ex.ToString());
+                        log.Write(Serilog.Events.LogEventLevel.Error, ex.StackTrace);
                         return;
                     }
 
@@ -3362,8 +3421,6 @@ namespace InetBot.Modules
 
         private async Task HandleSDCommand(string subcommand)
         {
-            Console.WriteLine(subcommand);
-
             string title = "Oops!";
             string description = "Something went wrong!";
             Color color = Color.DarkerGrey;
@@ -4101,7 +4158,7 @@ namespace InetBot.Modules
         {
             var replyBuilder = new EmbedBuilder()
                 .WithTitle("About setting locales")
-                .WithDescription("Setting locales: https://wiki.hacks.guide/wiki/3DS:Setting_game_locales\n"
+                .WithDescription("Setting locales: https://wiki.hacks.guide/wiki/3DS:Setting_game_locales\n" +
                 "Extended locale setting: https://wiki.hacks.guide/wiki/3DS:Setting_game_locales/Extended_locale_setting");
             await RespondToInfoCommand(replyBuilder);
         }
@@ -4454,6 +4511,19 @@ namespace InetBot.Modules
             if (_user == null) return;
             if (_user.IsBot) return;
 
+            if (_user.Id == 1308530906864156753)
+            {
+                EmbedBuilder noPermissionBuilder = new EmbedBuilder()
+                    .WithAuthor($"{_user.Username} [{_user.Id}]", _user.GetAvatarUrl() ?? _user.GetDefaultAvatarUrl())
+                    .WithTitle("__No permission!__")
+                    .WithDescription($"You do not have access to the command `?lfg`")
+                    .WithColor(Color.Red);
+
+                await _userMessage.ReplyAsync(embed: noPermissionBuilder.Build());
+                
+                return;
+            }
+
             int gameIndex;
 
             switch (game)
@@ -4573,6 +4643,9 @@ namespace InetBot.Modules
                 case 715628573632757801:
                     gayness = 100;
                     break;
+                case 935249440707579954:
+                    gayness = 80;
+                    break;
                 default:
                     break;
             }
@@ -4604,6 +4677,9 @@ namespace InetBot.Modules
                     break;
                 case 715628573632757801:
                     gayness = 100;
+                    break;
+                case 935249440707579954:
+                    gayness = 90;
                     break;
                 default:
                     break;
@@ -4662,7 +4738,7 @@ namespace InetBot.Modules
             var replyBuilder = new EmbedBuilder()
                 .WithTitle($"About me!")
                 .WithDescription($"Hey! I'm **Inet-Kun**, a custom bot developed by **Vendell** for the **r/3DS** discord server. Here's a few things about me!\n" +
-                $"I'm written in **C# .NET 8.0** using **Discord.Net v3.20.1**.\n" +
+                $"I'm written in **C# .NET 8.0** using **Discord.Net v3.20.2**.\n" +
                 $"Currently running on **{RuntimeInformation.OSDescription}**\n\n" +
                 $":octagonal_sign: Total Punishments: **{punishments.punishmentIndex}**\n" +
                 $":envelope: Total Modmails: **{modmails.modmailIndex}**\n" +
@@ -4672,6 +4748,15 @@ namespace InetBot.Modules
                 $":zap: Server current power usage: **{PowerUsage.GetPowerUsage().StatusSNS.ENERGY.Power}W**\n" +
                 $":page_facing_up: Lines of code: **~7500**")
                 .WithFooter("Thank you for using! <3");
+
+            if (isSlashCommand) await RespondToSlashCommand(replyBuilder);
+            else await RespondToTextCommand(replyBuilder);
+        }
+
+        private async Task HandleAboutButGoodCommand()
+        {
+            var replyBuilder = new EmbedBuilder()
+                .WithImageUrl("https://cdn.discordapp.com/attachments/248506824129642503/1569473311765831831/image0.jpg");
 
             if (isSlashCommand) await RespondToSlashCommand(replyBuilder);
             else await RespondToTextCommand(replyBuilder);
